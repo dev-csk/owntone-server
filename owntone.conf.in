@@ -342,6 +342,14 @@ audio {
 
 	# Ignore AirPlay 2 remote commands from receivers
 #	ignore_remote_commands = false
+
+	# Latency (in milliseconds) that AirPlay 2 receivers are asked to add
+	# before playing. Lower values mean the sound comes out sooner, which
+	# helps with lip-sync for live sources, but leave less time for packets
+	# that are delayed on the network (you would hear brief dropouts).
+	# start_buffer_ms in the general section must be higher than this.
+	# AirPlay 1 receivers are not affected.
+#	audio_latency_ms = 250
 #}
 
 # AirPlay per device settings

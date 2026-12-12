@@ -91,7 +91,11 @@
 // The value of 11025 (0.25 seconds) is a guess based on the "Audio-Latency"
 // parameter returned by an AE. Sigh, it would be nice to have a published
 // protocol...
+// This is the default for airplay_shared:audio_latency_ms, the latency we ask
+// AirPlay 2 receivers to add (latencyMin in the SETUP stream request).
 #define AIRPLAY_AUDIO_LATENCY_MS                250
+#define AIRPLAY_AUDIO_LATENCY_MS_MIN            1
+#define AIRPLAY_AUDIO_LATENCY_MS_MAX            2000
 
 // For transient pairing the key_len will be 64 bytes, but only 32 are used for
 // audio payload encryption. For normal pairing the key is 32 bytes.
@@ -506,6 +510,9 @@ static struct output_metadata *airplay_cur_metadata;
 /* Keep-alive timer - hack for ATV's with tvOS 10 */
 static struct event *keep_alive_timer;
 static struct timeval keep_alive_tv = { AIRPLAY_KEEP_ALIVE_INTERVAL, 0 };
+
+// From airplay_shared:audio_latency_ms
+static int airplay_audio_latency_ms = AIRPLAY_AUDIO_LATENCY_MS;
 
 /* Sessions */
 static struct airplay_master_session *airplay_master_sessions;
@@ -1232,9 +1239,9 @@ master_session_make(struct media_quality *quality, bool use_ptp)
     }
 
   buffer_duration_ms = outputs_buffer_duration_ms_get();
-  if (buffer_duration_ms <= AIRPLAY_AUDIO_LATENCY_MS)
+  if (buffer_duration_ms <= airplay_audio_latency_ms)
     {
-      DPRINTF(E_LOG, L_AIRPLAY, "Configuration of start_buffer_ms must be higher than min latency (%d)\n", AIRPLAY_AUDIO_LATENCY_MS);
+      DPRINTF(E_LOG, L_AIRPLAY, "Configuration of start_buffer_ms must be higher than min latency (%d)\n", airplay_audio_latency_ms);
       goto error;
     }
 
@@ -1242,7 +1249,7 @@ master_session_make(struct media_quality *quality, bool use_ptp)
   ams->use_ptp = use_ptp;
   ams->samples_per_packet = AIRPLAY_SAMPLES_PER_PACKET;
   ams->rawbuf_size = STOB(ams->samples_per_packet, quality->bits_per_sample, quality->channels);
-  ams->output_buffer_samples = (buffer_duration_ms - AIRPLAY_AUDIO_LATENCY_MS) * quality->sample_rate / 1000;
+  ams->output_buffer_samples = (buffer_duration_ms - airplay_audio_latency_ms) * quality->sample_rate / 1000;
 
   CHECK_NULL(L_AIRPLAY, ams->rawbuf = malloc(ams->rawbuf_size));
   CHECK_NULL(L_AIRPLAY, ams->input_buffer = evbuffer_new());
@@ -3162,7 +3169,7 @@ payload_make_setup_stream(struct evrtsp_request *req, struct airplay_session *se
   wplist_dict_add_uint(stream, "ct", 2); // Compression type, 1 LPCM, 2 ALAC, 3 AAC, 4 AAC ELD, 32 OPUS
   wplist_dict_add_bool(stream, "isMedia", true); // ?
   wplist_dict_add_uint(stream, "latencyMax", 2 * sample_rate); // TODO how do these latencys work?
-  wplist_dict_add_uint(stream, "latencyMin", AIRPLAY_AUDIO_LATENCY_MS * sample_rate / 1000); // AIRPLAY_AUDIO_LATENCY_MS in samples, see comment in rtp_sync_packet_next()
+  wplist_dict_add_uint(stream, "latencyMin", airplay_audio_latency_ms * sample_rate / 1000); // airplay_audio_latency_ms in samples, see comment in rtp_sync_packet_next()
   wplist_dict_add_data(stream, "shk", session->shared_secret, AIRPLAY_AUDIO_KEY_LEN);
   wplist_dict_add_uint(stream, "spf", AIRPLAY_SAMPLES_PER_PACKET); // frames per packet
   wplist_dict_add_uint(stream, "sr", sample_rate); // sample rate
@@ -4878,6 +4885,15 @@ airplay_init(void)
   CHECK_NULL(L_AIRPLAY, keep_alive_timer = evtimer_new(evbase_player, airplay_keep_alive_timer_cb, NULL));
 
   airplay_user_agent = cfg_getstr(cfg_getsec(cfg, "airplay_shared"), "user_agent");
+  airplay_audio_latency_ms = cfg_getint(cfg_getsec(cfg, "airplay_shared"), "audio_latency_ms");
+  if (airplay_audio_latency_ms < AIRPLAY_AUDIO_LATENCY_MS_MIN || airplay_audio_latency_ms > AIRPLAY_AUDIO_LATENCY_MS_MAX)
+    {
+      DPRINTF(E_LOG, L_AIRPLAY, "Invalid audio_latency_ms %d (must be %d-%d), using %d\n",
+	airplay_audio_latency_ms, AIRPLAY_AUDIO_LATENCY_MS_MIN, AIRPLAY_AUDIO_LATENCY_MS_MAX, AIRPLAY_AUDIO_LATENCY_MS);
+      airplay_audio_latency_ms = AIRPLAY_AUDIO_LATENCY_MS;
+    }
+  else if (airplay_audio_latency_ms != AIRPLAY_AUDIO_LATENCY_MS)
+    DPRINTF(E_INFO, L_AIRPLAY, "AirPlay 2 receiver latency set to %d ms\n", airplay_audio_latency_ms);
   airplay_client_name = cfg_getstr(cfg_getsec(cfg, "library"), "name");
 
   timing_port = cfg_getint(cfg_getsec(cfg, "airplay_shared"), "timing_port");

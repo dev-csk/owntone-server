@@ -180,6 +180,7 @@ static cfg_opt_t sec_airplay_shared[] =
     CFG_BOOL("ignore_remote_commands", cfg_false, CFGF_NONE),
     // HomePod OS 27 has user-agent validation, see issue #2042
     CFG_STR("user_agent", "AirPlay/999.0.0", CFGF_NONE),
+    CFG_INT("audio_latency_ms", 250, CFGF_NONE),
     CFG_END()
   };
 

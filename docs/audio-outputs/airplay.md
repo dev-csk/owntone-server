@@ -36,3 +36,29 @@ is typical for audio from a PC or a sound card written to a
 [pipe](../library.md#pipes-for-eg-multiroom-with-shairport-sync).
 24 bit only helps if the source has more than 16 bits, for example a pipe
 with `pipe_bits_per_sample = 32`. Both settings apply to AirPlay 2 only.
+
+## Latency
+
+The delay from OwnTone to the sound coming out of an AirPlay speaker is
+`start_buffer_ms` (default 2250 ms). Of that, 250 ms is a latency that
+AirPlay 2 receivers are asked to add before they play. For music this doesn't
+matter, but for live sources, like a PC's audio fed through a pipe while
+watching video, the sound then lags the picture.
+
+You can lower both:
+
+```
+general {
+	start_buffer_ms = 250
+}
+
+airplay_shared {
+	audio_latency_ms = 100
+}
+```
+
+`start_buffer_ms` must be higher than `audio_latency_ms`, and the time between
+them is how long a packet may be delayed on the network before you hear a
+dropout. On Wi-Fi, keep at least 100-150 ms between them. HomePods have been
+tested with `audio_latency_ms = 100`.
+
