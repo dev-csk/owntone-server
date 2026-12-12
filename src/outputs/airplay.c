@@ -93,6 +93,10 @@
 // protocol...
 #define AIRPLAY_AUDIO_LATENCY_MS                250
 
+// How long a session tolerates transient send errors (e.g. network briefly
+// unreachable) before it is failed like any other send error
+#define AIRPLAY_SEND_ERROR_TOLERANCE_SECS       5
+
 // For transient pairing the key_len will be 64 bytes, but only 32 are used for
 // audio payload encryption. For normal pairing the key is 32 bytes.
 #define AIRPLAY_AUDIO_KEY_LEN 32
@@ -244,6 +248,15 @@ struct airplay_session
 {
   uint64_t device_id;
   int callback_id;
+
+  // When the current run of transient send errors started (0 = none), and
+  // when we last logged one (to log at most once per second)
+  time_t send_error_since;
+  time_t send_error_logged;
+  // First packet dropped by a transient send error, to be resent once sending
+  // works again (only valid if resend_pending is set)
+  bool resend_pending;
+  uint16_t resend_from;
 
   struct airplay_master_session *master_session;
 
@@ -2504,7 +2517,37 @@ packet_send(struct airplay_session *session, struct rtp_packet *pkt)
 
   if (sent < 0)
     {
-      DPRINTF(E_LOG, L_AIRPLAY, "Send error for '%s': %s\n", session->devname, strerror(errno));
+      int err = errno;
+      time_t now = time(NULL);
+
+      // Transient network hiccup (e.g. WSL mirrored networking briefly drops
+      // the route). Treat it as a lost packet, the receiver asks for a
+      // retransmit, but only for a limited time, so that a speaker or network
+      // that is really gone still fails the session as before.
+      if (err == ENETUNREACH || err == EHOSTUNREACH || err == ENOBUFS || err == EAGAIN || err == EWOULDBLOCK)
+	{
+	  if (session->send_error_since == 0)
+	    session->send_error_since = now;
+
+	  if (now - session->send_error_since < AIRPLAY_SEND_ERROR_TOLERANCE_SECS)
+	    {
+	      if (!session->resend_pending)
+		{
+		  session->resend_pending = true;
+		  session->resend_from = pkt->seqnum;
+		}
+	      if (now != session->send_error_logged)
+		{
+		  DPRINTF(E_WARN, L_AIRPLAY, "Transient send error for '%s': %s (packet dropped, session kept)\n", session->devname, strerror(err));
+		  session->send_error_logged = now;
+		}
+	      return 0;
+	    }
+
+	  DPRINTF(E_LOG, L_AIRPLAY, "Send errors for '%s' lasted %d seconds, giving up\n", session->devname, AIRPLAY_SEND_ERROR_TOLERANCE_SECS);
+	}
+
+      DPRINTF(E_LOG, L_AIRPLAY, "Send error for '%s': %s\n", session->devname, strerror(err));
 
       // Can't free it right away, it would make the ->next in the calling
       // master_session and session loops invalid
@@ -2515,6 +2558,33 @@ packet_send(struct airplay_session *session, struct rtp_packet *pkt)
     {
       DPRINTF(E_WARN, L_AIRPLAY, "Partial send (%zd) for '%s'\n", sent, session->devname);
       return -1;
+    }
+
+  session->send_error_since = 0;
+
+  // Sending works again after transient errors: resend what was dropped right
+  // away. Waiting for the receiver to request it often takes too long with a
+  // small start_buffer_ms, and is audible as a short dropout. Only done when
+  // sending a new packet (not a retransmit), which isn't in the buffer yet, so
+  // the loop stops before it.
+  if (session->resend_pending && session->master_session && pkt->seqnum == session->master_session->rtp_session->seqnum)
+    {
+      struct rtp_session *rtp_session = session->master_session->rtp_session;
+      struct rtp_packet *old;
+      uint16_t s;
+      size_t n = 0;
+
+      session->resend_pending = false;
+      for (s = session->resend_from; s != pkt->seqnum && n < rtp_session->pktbuf_len; s++)
+	{
+	  old = rtp_packet_get(rtp_session, s);
+	  if (old && packet_send(session, old) == 0)
+	    n++;
+	  if (!session->master_session)
+	    break; // Session failed while resending
+	}
+
+      DPRINTF(E_INFO, L_AIRPLAY, "Resent %zu packets to '%s' that were dropped by transient send errors\n", n, session->devname);
     }
 
 /*
