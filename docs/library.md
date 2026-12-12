@@ -37,6 +37,20 @@ speakers you have selected (through Remote).
 
 The format of the audio being written to the pipe must be PCM16.
 
+If the pipe carries live audio, e.g. captured from a sound card, you may want
+to set `pipe_live_max_ms` in the library section of owntone.conf (for instance
+to 50). This keeps the delay from growing: audio that queues up while the
+speakers are starting, or because of clock drift, is dropped instead of being
+played late. When the queue stays over the limit for about a second, it is
+trimmed to half of it (short bursts above the limit are left alone, since
+cutting them would be audible). A smaller limit also means less delay: 100 ms
+worked well for audio coming from the same machine, while a bursty network
+source may need more to avoid dropouts.
+
+For live sources you can also lower `start_buffer_ms` in the general section,
+which sets how far ahead OwnTone buffers for the speakers (default 2250 ms).
+Around 500 ms is often fine on a wired network, Wi-Fi may need more.
+
 You can also start playback of pipes manually. You will find them in remotes
 listed under "Unknown artist" and "Unknown album". The track title will be the
 name of the pipe.

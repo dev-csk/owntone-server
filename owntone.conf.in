@@ -221,6 +221,18 @@ library {
 	# consider using the above _ignore options.
 #	pipe_autostart = true
 
+	# For live sources (e.g. a sound card or another computer's audio
+	# written to a pipe), cap how much audio may queue up for playback, in
+	# milliseconds. Audio that piles up while the speakers start, or from
+	# clock drift between the source and OwnTone, would otherwise remain as
+	# added delay for the whole session. When the queue stays above this limit
+	# for about a second (short bursts are fine), the oldest audio is
+	# dropped, down to half the limit. 0 (default) disables the cap. A
+	# smaller cap also means less delay, but the source's bursts must fit:
+	# around 100 works well for live audio from the same machine, use more if
+	# you hear brief dropouts.
+#	pipe_live_max_ms = 0
+
 	# Enable automatic rating updates
 	# If enabled, rating is automatically updated after a song has either been
 	# played or skipped (only skipping to the next song is taken into account).

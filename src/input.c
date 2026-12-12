@@ -774,6 +774,42 @@ play(evutil_socket_t fd, short flags, void *arg)
 }
 
 
+size_t
+input_backlog_get(void)
+{
+  size_t len;
+
+  pthread_mutex_lock(&input_buffer.mutex);
+  len = evbuffer_get_length(input_buffer.evbuf);
+  pthread_mutex_unlock(&input_buffer.mutex);
+
+  return len;
+}
+
+size_t
+input_trim_backlog(size_t max_bytes, size_t target_bytes, size_t frame_size)
+{
+  size_t len;
+  size_t drop = 0;
+
+  pthread_mutex_lock(&input_buffer.mutex);
+
+  len = evbuffer_get_length(input_buffer.evbuf);
+  if (!input_buffer.marker_tail && frame_size > 0 && len > max_bytes && target_bytes < len)
+    {
+      drop = len - target_bytes;
+      drop -= drop % frame_size;
+      if (drop > 0 && evbuffer_drain(input_buffer.evbuf, drop) == 0)
+	input_buffer.bytes_read += drop;
+      else
+	drop = 0;
+    }
+
+  pthread_mutex_unlock(&input_buffer.mutex);
+
+  return drop;
+}
+
 /* ---------------------- Interface towards player thread ------------------- */
 /*                                Thread: player                              */
 

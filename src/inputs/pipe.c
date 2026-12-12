@@ -48,6 +48,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/ioctl.h>
+#include <time.h>
 
 #include <event2/event.h>
 #include <event2/buffer.h>
@@ -146,6 +147,9 @@ static int pipe_sample_rate;
 static int pipe_bits_per_sample;
 // From config - should we watch library pipes for data or only start on request
 static int pipe_autostart;
+static int pipe_live_max_ms;
+// How long the live queue must stay above pipe_live_max_ms before it is trimmed
+#define PIPE_LIVE_SUSTAIN_MS 1000
 // The mfi id of the pipe autostarted by the pipe thread
 static int pipe_autostart_id;
 
@@ -1117,6 +1121,38 @@ play(struct input_source *source)
 
   input_write(source->evbuf, &source->quality, flags);
 
+  // Live mode: don't let audio pile up, so startup backlog and clock drift
+  // between sender and player cannot add delay. Live sources often deliver in
+  // bursts, so a queue briefly above the cap is normal and must not be cut
+  // (that would be audible). Only trim when the queue has stayed above
+  // pipe_live_max_ms for PIPE_LIVE_SUSTAIN_MS (real backlog or drift), or is
+  // far above it (e.g. the startup backlog). Trim to half the cap.
+  if (pipe_live_max_ms > 0)
+    {
+      static struct timespec over_since;
+      struct timespec now;
+      size_t frame_size = STOB(1, source->quality.bits_per_sample, source->quality.channels);
+      size_t max_bytes = STOB((size_t)source->quality.sample_rate * pipe_live_max_ms / 1000, source->quality.bits_per_sample, source->quality.channels);
+      size_t len = input_backlog_get();
+      size_t dropped = 0;
+
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      if (len <= max_bytes)
+	over_since.tv_sec = 0;
+      else if (over_since.tv_sec == 0)
+	over_since = now;
+
+      if (len > 4 * max_bytes || (over_since.tv_sec != 0 &&
+          (now.tv_sec - over_since.tv_sec) * 1000 + (now.tv_nsec - over_since.tv_nsec) / 1000000 >= PIPE_LIVE_SUSTAIN_MS))
+	{
+	  dropped = input_trim_backlog(max_bytes, max_bytes / 2, frame_size);
+	  over_since.tv_sec = 0;
+	}
+
+      if (dropped)
+	DPRINTF(E_DBG, L_PLAYER, "Pipe live mode dropped %zu ms of backlog\n", dropped / frame_size * 1000 / source->quality.sample_rate);
+    }
+
   return 0;
 }
 
@@ -1158,6 +1194,7 @@ init(void)
     }
 
   pipe_bits_per_sample = cfg_getint(cfg_getsec(cfg, "library"), "pipe_bits_per_sample");
+  pipe_live_max_ms = cfg_getint(cfg_getsec(cfg, "library"), "pipe_live_max_ms");
   if (pipe_bits_per_sample != 16 && pipe_bits_per_sample != 32)
     {
       DPRINTF(E_FATAL, L_PLAYER, "The configuration of pipe_bits_per_sample is invalid: %d\n", pipe_bits_per_sample);
