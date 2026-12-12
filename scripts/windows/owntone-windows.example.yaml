@@ -15,7 +15,7 @@ owntone:
   host: 127.0.0.1          # where OwnTone's web interface/API is reached from Windows
   web_port: 3689           # OwnTone's HTTP port ("port" in owntone.conf)
   start_buffer_ms: 500     # AirPlay buffer = delay; raise it if you hear crackles
-  pipe_live_max_ms: 150    # cap on queued live audio, keeps the delay from growing
+  pipe_live_max_ms: 100    # cap on queued live audio; trimmed to half if it stays over the cap, so small = less delay
 
 wsl:
   distro: ""               # WSL distro running OwnTone; empty = the default distro

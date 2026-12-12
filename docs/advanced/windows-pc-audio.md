@@ -104,7 +104,7 @@ general {
 library {
 	directories = { "/srv/music" }
 	pipe_autostart = true
-	pipe_live_max_ms = 150
+	pipe_live_max_ms = 100
 }
 ```
 
@@ -342,13 +342,50 @@ video. Two OwnTone settings bring it down to about half a second. They
 are described for all platforms under
 [pipes](../library.md#pipes-for-eg-multiroom-with-shairport-sync):
 
-- `pipe_live_max_ms` (150) stops audio from building up in the queue.
+- `pipe_live_max_ms` (100) stops audio from building up in the queue. When
+  the queue stays over this cap for about a second it's trimmed to half of
+  it, so a small value also means less delay. Short bursts are left alone:
+  audio from Windows arrives in uneven chunks, and cutting those would be
+  audible. If you hear brief "dush" dropouts, raise it.
 - `start_buffer_ms` (500, or lower on a wired network) sets the buffer.
 
 On Windows, set them as `owntone.pipe_live_max_ms` and
 `owntone.start_buffer_ms` in the [settings file](#settings-file), or let the
 [optimizer](#auto-optimize) find the lowest safe buffer. Raise
 `start_buffer_ms` if you hear crackles.
+
+## Video lip-sync
+
+With the speaker as the only output, the sound of a video arrives about
+0.3-0.4 s after the picture. By default OwnTone asks AirPlay 2 speakers to
+add 250 ms, and `start_buffer_ms` has to be above that. If your OwnTone has
+the `audio_latency_ms` setting (see
+[AirPlay latency](../audio-outputs/airplay.md#latency)), you can lower it, for
+example `audio_latency_ms = 100` with `start_buffer_ms = 250`. Keep 100-150 ms
+between the two on Wi-Fi, or you may hear brief dropouts.
+
+The picture is still shown about 0.1 s early by the browser itself, for the
+reason below.
+
+Players time the picture against the playback clock of the audio output.
+A Bluetooth output's clock includes its radio delay, so players hold the
+picture back for it. A virtual cable like VB-CABLE plays instantly, so
+nothing is held back. In a flash-and-beep test in Firefox, the picture was
+shown 120-250 ms later with a Bluetooth headset as the output than with
+VB-CABLE.
+
+Ways to line up video:
+
+- **Use a Bluetooth output as the Windows default** while watching. The
+  capture script streams whatever the default output plays, so the speaker
+  still gets the sound, and players delay the picture for the Bluetooth
+  delay. Turn the Bluetooth device's own volume down if you only want the
+  speaker.
+- **VLC:** Tools > Track Synchronization, set the audio to about -350 ms
+  (or your delay).
+- **mpv:** `--audio-delay=-0.35`.
+
+Music and other audio without picture are unaffected.
 
 ## Tips
 

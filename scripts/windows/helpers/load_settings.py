@@ -32,7 +32,7 @@ APPDIR = Path(os.environ.get("APPDATA", Path.home())) / "owntone-windows"
 PATH = Path(os.environ.get("OWNTONE_WINDOWS_SETTINGS", APPDIR / "owntone-windows.yaml"))
 
 DEFAULTS = {
-    "owntone": {"host": "127.0.0.1", "web_port": 3689, "start_buffer_ms": 500, "pipe_live_max_ms": 150},
+    "owntone": {"host": "127.0.0.1", "web_port": 3689, "start_buffer_ms": 500, "pipe_live_max_ms": 100},
     "wsl": {"distro": "", "services": ["avahi-daemon", "owntone", "forward_pc_audio"]},
     "bridge": {"port": 5555, "pipe": "/srv/music/PC Audio"},
     "speaker": {"name": "", "id": "", "reconnect": False},
